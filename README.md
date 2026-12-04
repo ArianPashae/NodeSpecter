@@ -1,76 +1,133 @@
 <div align="center">
 
-<img src="assets/nodespecter_welcome_640x360.png" alt="Node Specter Banner" width="640" />
+<img src="assets/nodespecter_welcome_640x360.png" alt="Node Specter" width="640" />
 
-# Node Specter
+<h1>Node Specter</h1>
 
-*A silent specter watching your infrastructure from the shadows.*
+<p>
+  <strong>A silent specter watching your infrastructure from the shadows.</strong><br />
+  Lightweight Telegram monitoring and ops daemon for Linux and WHM/cPanel servers.
+</p>
 
-**NodeSpecter** monitors your servers, hunts downtime, tracks uptime, and sends instant alerts before issues turn critical — directly from a structured, glass-only Telegram Bot UI powered by Telegram Premium Custom Emojis and colored inline buttons.
+<p>
+  <a href="#install">Install</a> ·
+  <a href="#bot-controls">Bot Controls</a> ·
+  <a href="#how-it-works">How It Works</a> ·
+  <a href="#configuration">Configuration</a> ·
+  <a href="#security-notes">Security Notes</a>
+</p>
 
-> *Always watching. Always alert. Your servers never go dark alone.*
-
-[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-10B981?style=flat-square)](LICENSE)
-[![Telegram Bot API](https://img.shields.io/badge/Telegram-Bot%20API%20%7C%20PTB%2021-26A5E4?style=flat-square&logo=telegram&logoColor=white)](https://python-telegram-bot.org/)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-10B981?style=flat-square)](LICENSE)
 [![CI](https://github.com/ArianPashae/NodeSpecter/actions/workflows/ci.yml/badge.svg)](https://github.com/ArianPashae/NodeSpecter/actions/workflows/ci.yml)
 
 </div>
 
 ---
 
-## Features
+Most server monitors either make you maintain Prometheus, Grafana, and exporters on another machine just to get a disk warning, or send noisy pings without giving you a way to check what actually broke.
 
-### Real-Time Infrastructure Watchdogs
-- **CPU Load, RAM, Swap & Disk Usage:** Hysteresis-based warning/critical evaluation with alert cooldowns (`config.env`) and automatic recovery notifications.
-- **NVMe Health & Temperature:** Auto-detects `/dev/nvme*` devices and reads `smartctl` temperature and wear levels.
-- **Critical Service Supervisor:** Watches Linux, LiteSpeed, MariaDB, CloudLinux DB Governor, Redis, CSF/LFD, Imunify360, Exim, Dovecot, PowerDNS, Pure-FTPd, cPHulk, OpenSSH, and more — with recovery alerts and allowlisted safe restarts.
-- **SSH & WHM/cPanel Login Alerts:** Real-time detection of accepted SSH logins (`/var/log/secure`) and WHM/cPanel root sessions (`/usr/local/cpanel/logs/session_log`), complete with source IP and geolocation lookup.
-- **Mail Queue & Malware Watchdogs:** Tracks Exim queue bursts and Imunify360 malware events.
+I wanted a single Python process running directly on the host that watches system health, WHM/cPanel, LiteSpeed, CloudLinux LVE, Exim, MariaDB, CSF, and Imunify360, then lets me inspect and fix problems from Telegram without pulling out a laptop to SSH in at 3 AM.
 
-### Server Telemetry & Diagnostics
-- **cPanel & CloudLinux Browser:** Inspects all hosted cPanel accounts, package/disk usage, CloudLinux LVE faults, and top heavy users.
-- **HTTP 500/503 Error Analyzer:** Tails web server error logs to surface recent error spikes and affected vhosts.
-- **Database & Process Inspector:** Shows MariaDB `SHOW PROCESSLIST`, Redis stats, and top CPU/RAM Linux processes, plus safe targeted query kill actions.
-- **Backup & SSL Audits:** Checks local DB backup directories, optional external FTPS backups (`lftp`), and local/external SSL certificate expiry.
-
-### Firewall & Uptime Management
-- **CSF / LFD Firewall Control:** Inspect IPs (GeoIP + CSF/cPHulk state), allow/unblock IPs, or ban abusive IPs — protected by strict IPv4/IPv6 validation, self-IP protection, and an SSH anti-lockout guard.
-- **HTTP/HTTPS Site Uptime Monitor:** Add custom sites or import server domains from Telegram. Built-in DNS/SSRF filtering blocks private, loopback, link-local, and metadata IP ranges.
-
-### Hardened Multi-Admin Bot UI
-- **Glass-Only Navigation:** Clean structured inline menus with Telegram Bot API colored buttons (`primary`, `success`, `danger`) and Premium `<tg-emoji>` icons.
-- **Role-Based Access Control (RBAC):** Three roles persisted in SQLite (`superadmin`, `operator`, `viewer`), where destructive or firewall actions require `operator` or `superadmin`, and admin management is restricted to `superadmin`.
-- **Encrypted Config & WAL Audit Trail:** All admin actions are logged in SQLite (`WAL` mode, `0600` permissions); zero shell interpolation in subprocess calls (`exec_utils.run_cmd`).
+> Bot interface strings and Jalali timestamps (`Asia/Tehran`) are written in Persian. Everything in the backend uses standard Linux/WHM tooling and colored Telegram Bot API inline buttons (`primary`, `success`, `danger`) with Telegram Premium `<tg-emoji>` icons.
 
 ---
 
-## Architecture & Security Model
+## What It Watches and Controls
+
+### Background Watchdogs
+- **Resources with hysteresis:** Tracks CPU load relative to core count, RAM, swap, and root/backup mount usage. Triggers on threshold crossings, escalates from `warn` to `crit`, obeys a cooldown timer, and sends recovery alerts once usage drops back down.
+- **17 Core Services:** Monitors `lshttpd`, `mariadb`, `db_governor`, `redis`, `csf`, `lfd`, `imunify360`, `exim`, `dovecot`, `spamd`, `pdns`, `pure-ftpd`, `cphulkd`, `tailwatchd`, `queueprocd`, `crond`, and `sshd` via `systemctl`.
+- **SSH & WHM Login Alerts:** Tails `/var/log/secure` for accepted SSH logins and `/usr/local/cpanel/logs/session_log` for new `[whostmgrd]` sessions, enriching alerts with IP info.
+- **HTTP Uptime Checks:** Polls saved domains asynchronously, tracks failure streaks, alerts when a site drops or returns 5xx/errors, and supports importing hosted domains straight from cPanel.
+- **Exim, Imunify360 & Daily Digest:** Alerts on mail queue bursts and Imunify360 malware events, and pushes a scheduled daily 24h summary to admins.
+
+### Interactive Diagnostics & Quick Actions
+- **cPanel & CloudLinux LVE:** Browse hosted cPanel accounts (disk/package info) and list top `1h` / `24h` LVE fault offenders (`EP`, `PMem`, `Nproc`).
+- **Web 500/503 Spike Analyzer:** Parses Apache/LiteSpeed error logs alongside current connections to highlight offending IPs and domains.
+- **MariaDB & Redis:** View active queries (`SHOW PROCESSLIST`), Redis memory/hit stats, and safely kill stuck SQL query IDs from Telegram.
+- **CSF Firewall & Anti-Lockout:** Inspect an IP across CSF (`csf -g`) and Imunify360 local lists, unblock/allow (`/allow`), or ban abusive IPs (`/ban`). Blocks self-IPs, loopback/private ranges, and any IP matching a recent SSH login in `/var/log/secure`.
+- **Disk, NVMe SMART & Backups:** Reads `/dev/nvme*` health with `smartctl`, audits local database dump directories (`DBBACKUP_DIR`), optionally triggers a configured backup script (`DBBACKUP_SCRIPT`), and checks external FTPS backups via `lftp`.
+- **SSL Audit:** Checks expiration dates on local/monitored domains and flags certs nearing expiry.
+
+---
+
+## Dashboard Preview
+
+Every view stays inside an editable Telegram inline card instead of spamming chat history with reply keyboards:
 
 ```text
-nodespecter/
-├── config.py       # Typed env loader, auto-detected host IPs/NVMe, allowlists
-├── db.py           # SQLite WAL store: alerts, snapshots, RBAC admins, sites, audit log
-├── icons.py        # Telegram Premium custom emoji map & colored InlineKeyboardButton builder
-├── exec_utils.py   # Subprocess runner without shell=True + HTML-safe message splitter
-├── actions.py      # Validated IP/cPanel/URL inputs, SSRF guard, anti-lockout firewall & service ops
-├── collectors.py   # Linux, cPanel/WHM, CloudLinux, CSF, MariaDB, Exim, Redis & SSL telemetry
-├── watchers.py     # Async background watchdogs (metrics, services, SSH/WHM logins, sites, daily report)
-├── bot_ui.py       # Glass-only Telegram UI handlers, RBAC guards & interactive flows
-└── main.py         # Lockfile guard, logging & python-telegram-bot v21 entrypoint
-```
+👑 Node Specter — مانیتورینگ و مدیریت سرور
+🖥 server.example.com  •  ⏱ 1405/09/13 - 09:00
+──────────────
+⚙️ سرویس‌ها:  🟢 همهٔ 17 سرویس فعال
+🚀 آپتایم سرور:  42 روز و 6 ساعت و 18 دقیقه
 
-Key security guarantees:
-- **Zero hardcoded credentials:** Tokens, chat IDs, private IPs, paths, and FTPS secrets live strictly in `config.env` (`chmod 0600`).
-- **No `shell=True` execution:** All system commands run via `asyncio.create_subprocess_exec` with argument arrays and strict timeouts.
-- **Strict input validation:** Public IP checks block bogons and the host's own IPs (`SERVER_OWN_IPS` + auto-detected NICs); SSH login IP anti-lockout prevents banning the operator's active IP; domain monitoring rejects internal/private targets (SSRF prevention).
-- **Allowlisted service restarts:** Only pre-approved service names in `RESTARTABLE_SERVICES` can be restarted via Telegram.
+💻 پردازنده و حافظه:
+  • پردازنده: 14.2%  |  Load: 1.84 / 1.62 (16 هسته)
+  • حافظه RAM: 🟢 ▓▓▓▓▓░░░░░ 48.3%
+    مصرف‌شده: 30.12 GB از 62.40 GB
+
+🗂 فضا، ترافیک وب و پایش‌ها:
+  • دیسک اصلی (/): 61.4%  •  420.80 GB آزاد
+  • وب‌سرور LiteSpeed: 184 req/s  •  SSL: 92
+  • صف ایمیل Exim: 4  |  پایش سایت‌ها: 🟢 همهٔ 12 سایت آنلاین
+  • سطح دسترسی: سوپرادمین
+
+┌──────────────────────────┬──────────────────────────┐
+│ 📊 منابع و شبکه         │ ⚙️ سرویس‌ها و وب         │  [primary]
+├──────────────────────────┼──────────────────────────┤
+│ 🔥 پرمصرف‌ها (LVE)       │ 💻 دیتابیس و ردیس        │  [success]
+├──────────────────────────┼──────────────────────────┤
+│ 🌐 پایش سایت‌ها          │ 🚨 تحلیل ترافیک و خطا    │  [primary / danger]
+├──────────────────────────┼──────────────────────────┤
+│ 🧱 امنیت و فایروال       │ 🦠 پایش بدافزار          │  [danger]
+├──────────────────────────┼──────────────────────────┤
+│ 🗂 دیسک و NVMe          │ 📂 پشتیبان‌گیری           │  [primary]
+├──────────────────────────┼──────────────────────────┤
+│ ✉️ صف ایمیل Exim         │ 🔒 گواهی‌های SSL         │  [primary]
+├──────────────────────────┼──────────────────────────┤
+│ 👤 بررسی اکانت cPanel    │ ⚡ کنترل سریع            │  [primary / success]
+├──────────────────────────┼──────────────────────────┤
+│ 🔔 تنظیمات و دسترسی‌ها   │ 🔄 بروزرسانی             │  [primary]
+└──────────────────────────┴──────────────────────────┘
+```
 
 ---
 
-## Quick Installation
+## How It Works
 
-Designed for RHEL-family servers (**AlmaLinux / Rocky Linux 8/9**, commonly with WHM/cPanel) as well as standard Ubuntu/Debian Linux servers running **Python 3.11+**.
+```mermaid
+flowchart LR
+    T[Telegram Private Chat] <-->|PTB v21 Polling| UI[bot_ui.py + icons.py]
+    UI -->|Role Check| DB[(SQLite WAL state.db)]
+    UI -->|Validated Ops| ACT[actions.py]
+    W[watchers.py] -->|Cooldown & Recovery| DB
+    W -->|Telemetry & Logs| COL[collectors.py]
+    COL -->|create_subprocess_exec| SYS[Linux / WHM / CSF / LVE / MariaDB]
+    ACT -->|IP, SSRF & Allowlist Guards| SYS
+    W -->|Alerts & Daily Digest| T
+```
+
+### Layout
+```text
+nodespecter/
+├── config.py       # Env loader, local NIC & /dev/nvme* discovery, service allowlist
+├── db.py           # SQLite WAL state: alerts, 7d snapshots, RBAC admins, sites, audit log
+├── icons.py        # Telegram Premium custom emoji map + colored InlineKeyboardButton helper
+├── exec_utils.py   # Subprocess wrapper (no shell=True), Jalali time, HTML tag-safe splitter
+├── actions.py      # Public IP, SSH anti-lockout, cPanel username, SSRF URL & firewall ops
+├── collectors.py   # psutil, systemctl, LVE, LiteSpeed, MySQL/Redis, SMART, SSL, log parsers
+├── watchers.py     # Async watchdog loops, real-time log tailers, daily digest builder
+├── bot_ui.py       # Private-chat auth, glass menus, pagination & interactive text flows
+└── main.py         # Rotating logger, startup broadcast & polling lifecycle
+```
+
+---
+
+## Install
+
+Built and tested on **AlmaLinux / Rocky Linux 8 & 9** (with WHM/cPanel, LiteSpeed, CloudLinux, CSF, Imunify360) and works on standard Debian/Ubuntu Linux servers running **Python 3.11+**.
 
 ```bash
 git clone https://github.com/ArianPashae/NodeSpecter.git
@@ -78,7 +135,7 @@ cd NodeSpecter
 sudo bash install.sh
 ```
 
-Then configure your secrets and start the service:
+Edit `/opt/node-specter/config.env` (`chmod 600`), add your `BOT_TOKEN` and `ADMIN_CHAT_IDS`, then start the unit:
 
 ```bash
 sudo nano /opt/node-specter/config.env
@@ -86,57 +143,111 @@ sudo systemctl start nodespecter
 sudo journalctl -u nodespecter -f
 ```
 
-### Telegram Profile Setup (`@BotFather`)
+<details>
+<summary>What <code>install.sh</code> sets up</summary>
 
-Ready-to-use branding assets are included in `assets/`:
-- **Avatar:** [`assets/nodespecter_avatar.jpg`](assets/nodespecter_avatar.jpg)
-- **Welcome Photo (`640x360`):** [`assets/nodespecter_welcome_640x360.png`](assets/nodespecter_welcome_640x360.png)
+1. Finds Python `3.11+` and creates an isolated virtualenv at `/opt/node-specter/venv`.
+2. Creates `/opt/node-specter` and `/var/log/node-specter` owned by `root:root` with mode `0700`.
+3. Copies `nodespecter/` and initializes `/opt/node-specter/config.env` (`0600`) if missing.
+4. Installs [`deploy/nodespecter.service`](deploy/nodespecter.service) (`UMask=0077`, auto-restart) and [`deploy/logrotate.conf`](deploy/logrotate.conf) (`14` daily rotations).
 
-Suggested `@BotFather` text:
-- **About (Bio):**
-  `Always watching. Always alert. Your servers never go dark alone.`
-- **Description:**
-  `A silent specter watching your infrastructure from the shadows. NodeSpecter monitors your servers, hunts downtime, tracks uptime, and sends instant alerts before issues turn critical.`
+</details>
 
 ---
 
-## Configuration Reference
+## Bot Controls
 
-See [`config.env.example`](config.env.example) for the complete template.
+| Command | Action | Minimum Role |
+| --- | --- | --- |
+| `/start`, `/menu` | Open main dashboard | `viewer` |
+| `/status` | CPU, RAM, swap, network & top processes | `viewer` |
+| `/services` | Service health & LiteSpeed live stats | `viewer` |
+| `/top` | Top CloudLinux LVE accounts (`1h` / `24h`) | `viewer` |
+| `/user [username]` | List or inspect cPanel accounts | `viewer` |
+| `/sites`, `/addsite <domain>` | View uptime monitor / add target | `viewer` / `operator` |
+| `/analyze` | Web connection & HTTP 500/503 spike breakdown | `viewer` |
+| `/db` | MariaDB processlist & Redis stats | `viewer` |
+| `/disk` | Disk mounts & NVMe SMART health | `viewer` |
+| `/backup`, `/ssl` | Backup health & SSL certificate expiry | `viewer` |
+| `/malware` | Recent Imunify360 detections | `viewer` |
+| `/report` | Trigger immediate daily digest | `viewer` |
+| `/checkip <ip>` | Check IP in CSF & Imunify360 | `viewer` |
+| `/allow <ip>`, `/ban <ip>`, `/unban <ip>` | Manage IP rules in CSF firewall | `operator` |
+| `/mute <min>`, `/unmute` | Silence or resume non-critical alerts | `operator` |
 
-| Variable | Required | Default | Description |
+### Access Control (RBAC)
+
+Users listed in `ADMIN_CHAT_IDS` start as `superadmin`. Additional operators and read-only observers can be managed from the Settings menu inside Telegram and stored in SQLite:
+
+- `viewer` can inspect telemetry, logs, reports, and IP lookups.
+- `operator` adds service restarts (`RESTARTABLE_SERVICES`), CSF IP actions, Exim queue actions, site monitor changes, SQL query kills, and alert muting.
+- `superadmin` has full control plus adding/removing bot admins and viewing the audit trail.
+
+---
+
+## Configuration
+
+See [`config.env.example`](config.env.example) for the complete annotated template.
+
+| Key | Required | Default | Notes |
 | --- | --- | --- | --- |
-| `BOT_TOKEN` | Yes | — | Telegram bot token from `@BotFather` |
-| `ADMIN_CHAT_IDS` | Yes | — | Comma-separated bootstrap owner Telegram numeric user IDs |
-| `HOST_LABEL` | No | System hostname | Friendly host title shown in panel headers |
-| `SERVER_OWN_IPS` | No | Auto-detected | Extra public/NAT IPs protected from accidental ban |
-| `NVME_DEVICES` | No | Auto-detected | Comma-separated `/dev/nvme*` devices for SMART checks |
-| `DB_PATH` | No | `/opt/node-specter/state.db` | SQLite database file path |
-| `DBBACKUP_DIR` | No | `/backup/dbbackup` | Directory inspected by backup health checks |
-| `DBBACKUP_SCRIPT` | No | Empty | Optional script triggered by the manual backup action |
-| `REDIS_PASS_FILE` | No | `/root/.redis_auth_pass` | File containing Redis `AUTH` password if protected |
-| `WEB_ERROR_LOG` | No | Auto-detected | Path to Apache/LiteSpeed error log |
-| `FTPS_HOST` / `PORT` / `USER` / `PASS` | No | Empty | Optional remote FTPS storage check via `lftp` |
-| `DAILY_REPORT_HOUR_TEHRAN` / `MINUTE` | No | `9` / `0` | Daily digest time (`Asia/Tehran`) |
-| `ALERT_COOLDOWN_SEC` | No | `1800` | Seconds between repeated identical alerts |
+| `BOT_TOKEN` | Yes | - | Token from `@BotFather` |
+| `ADMIN_CHAT_IDS` | Yes | - | Comma-separated numeric Telegram user IDs |
+| `HOST_LABEL` | No | `socket.gethostname()` | Label shown in dashboard headers & alerts |
+| `SERVER_OWN_IPS` | No | Auto-detected NIC IPs | Extra public/NAT IPs excluded from bans |
+| `NVME_DEVICES` | No | Auto-detected `/dev/nvme*` | Comma-separated paths for `smartctl` |
+| `DB_PATH` | No | `/opt/node-specter/state.db` | SQLite WAL file path |
+| `DBBACKUP_DIR` | No | `/backup/dbbackup` | Local DB dump folder |
+| `DBBACKUP_SCRIPT` | No | Empty | Optional script called by manual backup button |
+| `REDIS_PASS_FILE` | No | `/root/.redis_auth_pass` | Auth file read before querying Redis `INFO` |
+| `WEB_ERROR_LOG` | No | Auto-detected | Overrides Apache/LiteSpeed error log path |
+| `FTPS_HOST`, `PORT`, `USER`, `PASS` | No | Empty | Enables remote FTPS backup audit via `lftp` |
+| `DAILY_REPORT_HOUR_TEHRAN`, `MINUTE` | No | `9`, `0` | Daily digest schedule (`Asia/Tehran`) |
+| `ALERT_COOLDOWN_SEC` | No | `1800` | Minimum interval before repeating the same alert |
 
 ---
 
-## Admin Roles (RBAC)
+## `@BotFather` Branding Assets
 
-| Role | View Telemetry & Logs | Control Services / CSF / Sites / Kills | Manage Admins |
-| --- | --- | --- | --- |
-| `viewer` | Yes | No | No |
-| `operator` | Yes | Yes | No |
-| `superadmin` | Yes | Yes | Yes |
+Ready-made branding files live in [`assets/`](assets/):
 
-Bootstrap users listed in `ADMIN_CHAT_IDS` are automatically recognized with the `superadmin` role on startup.
+<table>
+  <tr>
+    <td align="center"><img src="assets/nodespecter_avatar.jpg" width="96" alt="Avatar" /><br /><code>assets/nodespecter_avatar.jpg</code></td>
+    <td>
+      <strong>About (Bio):</strong><br />
+      <code>Always watching. Always alert. Your servers never go dark alone.</code><br /><br />
+      <strong>Description:</strong><br />
+      <code>A silent specter watching your infrastructure from the shadows. NodeSpecter monitors your servers, hunts downtime, tracks uptime, and sends instant alerts before issues turn critical.</code>
+    </td>
+  </tr>
+</table>
+
+Welcome banner for `/setdescription` pic: [`assets/nodespecter_welcome_640x360.png`](assets/nodespecter_welcome_640x360.png) (`640x360`).
 
 ---
+
+## Security Notes
+
+Because the bot manages systemd services, `csf`, `smartctl`, and `/var/log/secure`, it runs as root under systemd (`UMask=0077`). Safeguards in code:
+
+- **Private chats only:** Group/channel messages and unknown user IDs are ignored before dispatching handlers.
+- **No shell execution:** Commands run via `asyncio.create_subprocess_exec` with argument lists and strict timeouts (`exec_utils.run_cmd`).
+- **Allowlisted restarts:** Only services declared in `RESTARTABLE_SERVICES` (`nodespecter/config.py`) can be restarted remotely.
+- **Anti-lockout firewall checks:** Rejects private/loopback/link-local ranges, refuses to ban `SERVER_OWN_IPS`, and verifies `/var/log/secure` before running `csf -d`.
+- **SSRF filtering on uptime URLs:** Resolves DNS and rejects private/loopback/link-local targets or URLs with embedded credentials before saving a site.
+
+More details in [`SECURITY.md`](SECURITY.md).
+
+---
+
+## Troubleshooting & Notes
+
+- **Missing WHM/cPanel or CloudLinux tools:** On a plain Linux host without WHM, LVE, Exim, or Imunify360, those specific collectors return unavailable/empty sections without crashing the daemon.
+- **Only run one instance per token:** Running a second copy with the same `BOT_TOKEN` will cause Telegram `Conflict: terminated by other getUpdates request` errors.
+- **Timezones on minimal OS/Windows:** `tzdata` is listed in `requirements.txt` and `config.py` falls back to fixed `+03:30` if OS zoneinfo files are absent.
 
 ## Development & Tests
-
-Run the unit test suite locally:
 
 ```bash
 python -m venv .venv
@@ -146,8 +257,4 @@ python -m compileall -q nodespecter tests
 python -m unittest discover -s tests -v
 ```
 
----
-
-## License
-
-Released under the [MIT License](LICENSE).
+Licensed under the [MIT License](LICENSE).

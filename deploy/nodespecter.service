@@ -1,5 +1,5 @@
 [Unit]
-Description=Node Specter — Telegram Server Monitoring & NOC Bot
+Description=Node Specter Telegram Server Monitor
 After=network-online.target
 Wants=network-online.target
 
