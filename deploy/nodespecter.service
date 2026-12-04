@@ -1,0 +1,27 @@
+[Unit]
+Description=Node Specter — Telegram Server Monitoring & NOC Bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+WorkingDirectory=/opt/node-specter
+Environment=PYTHONUNBUFFERED=1
+Environment=NS_BASE_DIR=/opt/node-specter
+Environment=NS_LOG_FILE=/var/log/node-specter/bot.log
+ExecStart=/opt/node-specter/venv/bin/python -m nodespecter.main
+Restart=always
+RestartSec=5
+StartLimitIntervalSec=300
+StartLimitBurst=10
+TimeoutStopSec=15
+UMask=0077
+LimitNOFILE=65535
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=node-specter
+
+[Install]
+WantedBy=multi-user.target

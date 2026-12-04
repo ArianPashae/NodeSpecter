@@ -1,0 +1,35 @@
+# Secrets & runtime configuration (NEVER commit)
+config.env
+*.env
+.env
+*.pem
+*.key
+*.db
+*.db-wal
+*.db-shm
+state.db*
+
+# Python & virtualenvs
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.test_venv/
+dist/
+build/
+
+# Logs & scratch
+*.log
+*.log.*
+logs/
+scratch/
+*.bak
+*.tmp
+
+# OS & IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
